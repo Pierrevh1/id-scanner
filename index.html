@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>ID Quality Scanner (Jotform Widget)</title>
+<style>
+  :root{
+    --accent:#2563eb; /* brand color (can be overridden) */
+    --ok:#16a34a; --warn:#b45309; --bad:#dc2626;
+    --bg:#0b1020; --panel:#121a33; --muted:#94a3b8;
+  }
+  html,body{height:100%}
+  body{
+    margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;
+    color:#e2e8f0;background:linear-gradient(180deg,#0f172a 0%, #0b1020 100%);
+  }
+  .wrap{max-width:840px;margin:0 auto;padding:16px}
+  .card{background:var(--panel);border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+  .brandbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .brandbar img{max-height:32px;object-fit:contain}
+  h1{font-size:18px;margin:0 0 6px;letter-spacing:.2px;display:flex;align-items:center;gap:8px}
+  .muted{color:var(--muted);font-size:13px}
+  .stage{position:relative;background:#000;border-radius:12px;overflow:hidden}
+  video{width:100%;height:auto;display:block;background:#000;transform:none}
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+  .frame{
+    width:min(86%, 720px);aspect-ratio:1.586/1;border:3px solid rgba(255,255,255,.92);
+    border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.35) inset, 0 0 0 4px rgba(0,0,0,.2)
+  }
+  .controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+  button{
+    appearance:none;border:0;border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer;
+    background:var(--accent);color:#fff;box-shadow:0 6px 16px rgba(37,99,235,.35)
+  }
+  button.secondary{background:#334155;box-shadow:none}
+  button.ghost{background:transparent;border:1px dashed #475569;color:#cbd5e1}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:8px}
+  @media (min-width:880px){.grid{grid-template-columns:1.2fr .8fr}}
+  .panel{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:12px}
+  ul.q{list-style:none;padding:0;margin:8px 0 0}
+  ul.q li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,.06)}
+  ul.q li:last-child{border-bottom:0}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)}
+  .status{font-weight:700}
+  .thumb{width:100%;background:#000;border-radius:10px;overflow:hidden}
+  .thumb img{width:100%;display:block}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .small{font-size:12px}
+  .hidden{display:none !important}
+  input[type=file]{display:none}
+  .link{color:#93c5fd;text-decoration:underline;cursor:pointer}
+  .steps{display:flex;gap:8px;margin:8px 0 6px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#334155;opacity:.6}
+  .dot.on{background:var(--accent);opacity:1}
+  .tag{font-size:12px;padding:2px 8px;border-radius:999px;background:#1f2937;color:#e5e7eb}
+</style>
+<!-- Jotform Custom Widget bridge -->
+<script src="//js.jotform.com/JotFormCustomWidget.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="brandbar">
+      <div>
+        <h1>🪪 ID Quality Scanner</h1>
+        <div class="muted">Fill the white rectangle with your ID. We’ll check focus, brightness, glare & resolution before you can submit.</div>
+      </div>
+      <img id="logoImg" alt="Logo" />
+    </div>
+
+    <div class="steps"><div id="d0" class="dot on"></div><div id="d1" class="dot"></div><span class="tag" id="sideTag">Front</span></div>
+
+    <div class="grid">
+      <div>
+        <div class="stage">
+          <video id="video" playsinline autoplay muted></video>
+          <div class="overlay"><div class="frame" aria-hidden="true"></div></div>
+        </div>
+        <div class="controls">
+          <button id="btnStart">Start Camera</button>
+          <button id="btnFlash" class="secondary" disabled>Flash</button>
+          <button id="btnCapture" class="secondary" disabled>Capture</button>
+          <button id="btnRetake" class="ghost" disabled>Retake</button>
+          <button id="btnNext" class="secondary hidden">Next: Back</button>
+          <button id="btnApprove" disabled>Approve & Use Photo</button>
+          <label class="link small" for="filePick">Upload instead</label>
+          <input id="filePick" accept="image/*" capture="environment" type="file" />
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row"><div class="status" id="status">Waiting for a photo…</div><span class="tag" id="chip">Profile: strict · 2-sides</span></div>
+        <ul class="q" id="checks">
+          <li><span id="cRes">–</span> Resolution ≥ <span id="needRes"></span></li>
+          <li><span id="cSharp">–</span> Sharpness</li>
+          <li><span id="cBright">–</span> Brightness</li>
+          <li><span id="cGlare">–</span> Glare</li>
+        </ul>
+        <div class="thumb hidden" id="thumbWrap"><img id="thumb" alt="Captured ID preview"/></div>
+        <div class="muted small" style="margin-top:8px">Tip: Avoid reflections, fill the frame, use a contrasting surface.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Working canvases (off-screen) -->
+<canvas id="raw" class="hidden"></canvas>
+<canvas id="crop" class="hidden"></canvas>
+
+<script>
+/** ===============================
+ *  CONFIG DEFAULTS (tailored)
+ *  =============================== */
+const DEFAULTS = {
+  profile: 'strict',        // generic | strict | passport
+  requireSides: 2,          // 1 | 2
+  brandColor: '#2563EB',    // hex
+  logoUrl: 'https://dummyimage.com/140x36/2563eb/ffffff&text=Your+Logo'
+};
+
+// Profiles (you can tighten/loosen later)
+const PROFILES = {
+  generic:  { minWidth:1400, minHeight:880,  minSharpness:120, minBrightness:60, maxBrightness:200, maxGlarePct:8, maxOutputWidth:2200, jpegQuality:0.9 },
+  strict:   { minWidth:1600, minHeight:1008, minSharpness:160, minBrightness:70, maxBrightness:195, maxGlarePct:6, maxOutputWidth:2400, jpegQuality:0.92 },
+  passport: { minWidth:1800, minHeight:1135, minSharpness:180, minBrightness:65, maxBrightness:200, maxGlarePct:5, maxOutputWidth:2600, jpegQuality:0.92 }
+};
+
+// Settings accepted from Jotform Widget "Parameters" (or URL query)
+const SETTINGS_MAP = {
+  profile:'profile', requireSides:'requireSides', brandColor:'brandColor', logoUrl:'logoUrl',
+  minWidth:'minWidth', minHeight:'minHeight', minSharpness:'minSharpness',
+  minBrightness:'minBrightness', maxBrightness:'maxBrightness',
+  maxGlarePct:'maxGlarePct', maxOutputWidth:'maxOutputWidth', jpegQuality:'jpegQuality'
+};
+
+// State
+let CFG = { ...PROFILES[DEFAULTS.profile] };
+let PROFILE_NAME = DEFAULTS.profile;
+let REQUIRE_SIDES = DEFAULTS.requireSides;
+let BRAND = DEFAULTS.brandColor;
+let LOGO = DEFAULTS.logoUrl;
+let stream = null, started=false, torchOn=false;
+let side = 0; // 0 front, 1 back
+const captures = [ null, null ];
+let approved = false;
+
+// Els
+const els = {
+  video:      document.getElementById('video'),
+  btnStart:   document.getElementById('btnStart'),
+  btnFlash:   document.getElementById('btnFlash'),
+  btnCapture: document.getElementById('btnCapture'),
+  btnRetake:  document.getElementById('btnRetake'),
+  btnNext:    document.getElementById('btnNext'),
+  btnApprove: document.getElementById('btnApprove'),
+  status:     document.getElementById('status'),
+  chip:       document.getElementById('chip'),
+  checks:     {
+    res:document.getElementById('cRes'),
+    sharp:document.getElementById('cSharp'),
+    bright:document.getElementById('cBright'),
+    glare:document.getElementById('cGlare')
+  },
+  needRes:    document.getElementById('needRes'),
+  filePick:   document.getElementById('filePick'),
+  raw:        document.getElementById('raw'),
+  crop:       document.getElementById('crop'),
+  thumb:      document.getElementById('thumb'),
+  thumbWrap:  document.getElementById('thumbWrap'),
+  d0:         document.getElementById('d0'),
+  d1:         document.getElementById('d1'),
+  sideTag:    document.getElementById('sideTag'),
+  logoImg:    document.getElementById('logoImg')
+};
+
+// Helpers
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+function applyBrand(hex){ if(!hex) return; const ok=/^#?[0-9a-f]{6}$/i.test(hex); if(!ok) return; BRAND=hex.startsWith('#')?hex:('#'+hex); document.documentElement.style.setProperty('--accent', BRAND); }
+function setLogo(url){ if(!url) return; LOGO=url; els.logoImg.src=LOGO; els.logoImg.style.display='block'; }
+
+const urlParams = new URLSearchParams(location.search);
+
+function loadSettingsFrom(obj){
+  const s = obj || {};
+  const p = (k, def)=> s[k] ?? urlParams.get(k) ?? def;
+
+  // High-level
+  PROFILE_NAME = String(p('profile', DEFAULTS.profile)).toLowerCase();
+  CFG = { ...(PROFILES[PROFILE_NAME] || PROFILES.generic) };
+
+  REQUIRE_SIDES = parseInt(p('requireSides', DEFAULTS.requireSides),10)===2 ? 2 : 1;
+  applyBrand(p('brandColor', DEFAULTS.brandColor));
+  setLogo(p('logoUrl', DEFAULTS.logoUrl));
+
+  // Numeric overrides
+  for(const [k] of Object.entries(SETTINGS_MAP)){
+    if(['profile','requireSides','brandColor','logoUrl'].includes(k)) continue;
+    const v = p(k, null);
+    if(v!==null && v!==''){
+      const num = Number(v);
+      if(Number.isFinite(num)) CFG[k] = num;
+    }
+  }
+  els.needRes.textContent = `${CFG.minWidth}×${CFG.minHeight}px`;
+  els.chip.textContent = `Profile: ${PROFILE_NAME}${REQUIRE_SIDES===2?' · 2-sides':''}`;
+  document.title = `ID Scanner (${PROFILE_NAME}${REQUIRE_SIDES===2?', 2-sides':''})`;
+  updateStepper();
+}
+
+// Stepper + side labels
+function updateStepper(){
+  els.d0.classList.toggle('on', side===0);
+  els.d1.classList.toggle('on', side===1);
+  els.sideTag.textContent = side===0 ? 'Front' : 'Back';
+  els.btnNext.classList.toggle('hidden', !(captures[0]?.meta.pass && REQUIRE_SIDES===2 && side===0));
+}
+
+/** ===== Jotform bridge ===== */
+JFCustomWidget.subscribe('ready', function(){
+  try{ loadSettingsFrom(JFCustomWidget.getWidgetSettings?.() || {}); }catch(e){ loadSettingsFrom({}); }
+  JFCustomWidget.subscribe('submit', function(){
+    const result = { valid:false, value:'' };
+    const haveFront = captures[0] && captures[0].meta.pass;
+    const haveBack  = (REQUIRE_SIDES===2) ? (captures[1] && captures[1].meta.pass) : true;
+    if(approved && haveFront && haveBack){
+      result.valid = true;
+      // strip metadata EXIF by construction; only base64 is stored
+      result.value = JSON.stringify({ profile:PROFILE_NAME, requireSides:REQUIRE_SIDES, front:captures[0], back:REQUIRE_SIDES===2?captures[1]:null });
+    }else{
+      setStatus('Please capture a clear photo for all required sides, then press Approve.', 'bad');
+    }
+    JFCustomWidget.sendSubmit(result);
+  });
+  try{ JFCustomWidget.requestFrameResize({height: 920}); }catch(e){}
+});
+
+/** ===== UI events ===== */
+els.btnStart.addEventListener('click', startCamera);
+els.btnFlash.addEventListener('click', toggleFlash);
+els.btnCapture.addEventListener('click', capture);
+els.btnRetake.addEventListener('click', retake);
+els.btnApprove.addEventListener('click', approve);
+els.btnNext.addEventListener('click', nextSide);
+els.filePick.addEventListener('change', handleFile);
+
+/** ===== Camera ===== */
+async function startCamera(){
+  if(started) return;
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080} },
+      audio:false
+    });
+    els.video.srcObject = stream;
+    started = true;
+    els.btnCapture.disabled = false;
+    els.btnStart.disabled = true;
+    els.btnFlash.disabled = false;
+    setStatus('Camera ready. Fill the white rectangle and tap Capture.', 'ok');
+    try{ JFCustomWidget.requestFrameResize({height: 1020}); }catch(e){}
+  }catch(err){
+    console.error(err);
+    setStatus('Could not access camera. You can upload a photo instead.', 'warn');
+  }
+}
+
+async function toggleFlash(){
+  if(!started || !stream) return;
+  try{
+    const track = stream.getVideoTracks()[0];
+    const caps = track.getCapabilities?.() || {};
+    if(!caps.torch){ setStatus('Flash not supported on this device.', 'warn'); return; }
+    torchOn = !torchOn;
+    await track.applyConstraints({ advanced:[{ torch: torchOn }] });
+    els.btnFlash.textContent = torchOn ? 'Flash On' : 'Flash';
+  }catch(e){ setStatus('Unable to toggle flash.', 'warn'); }
+}
+
+function stopCamera(){
+  if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
+  started=false; els.btnStart.disabled=false; els.btnCapture.disabled=true; els.btnFlash.disabled=true;
+}
+
+/** ===== Capture flow ===== */
+function capture(){
+  if(!started) return;
+  // draw current frame
+  const v = els.video;
+  const rawCtx = els.raw.getContext('2d');
+  els.raw.width = v.videoWidth; els.raw.height = v.videoHeight;
+  rawCtx.drawImage(v, 0, 0);
+
+  // crop to centered ID-1 rectangle (1.586:1) matching the visual guide coverage (~86%)
+  const {canvas:cCrop} = cropToGuide();
+  const meta = evaluate(cCrop);
+  const dataUrl = exportJPEG(cCrop, CFG.maxOutputWidth, CFG.jpegQuality);
+
+  captures[side] = { dataUrl, meta };
+
+  // UI
+  updateChecks(meta);
+  els.thumb.src = dataUrl;
+  els.thumbWrap.classList.remove('hidden');
+  els.btnApprove.disabled = !canApprove();
+  els.btnRetake.disabled = false;
+  els.btnCapture.disabled = true;
+  setStatus(meta.pass ? `Looks good on ${side===0?'front':'back'}!` : `Quality issues on ${side===0?'front':'back'}. Please retake.`, meta.pass ? 'ok' : 'bad');
+  updateStepper();
+}
+
+function retake(){
+  captures[side] = null;
+  approved = false;
+  els.btnApprove.disabled = true;
+  els.btnRetake.disabled = true;
+  els.btnCapture.disabled = !started;
+  els.thumbWrap.classList.add('hidden');
+  setStatus('Fill the rectangle and tap Capture.', 'muted');
+  updateChecks(null);
+  updateStepper();
+}
+
+function nextSide(){
+  if(REQUIRE_SIDES!==2 || !captures[0]?.meta.pass) return;
+  side = 1; retake(); updateStepper();
+}
+
+function approve(){
+  if(!canApprove()) return;
+  approved = true;
+  setStatus('Approved ✅ — you can submit the form now.', 'ok');
+  try{
+    JFCustomWidget.sendData({ value: JSON.stringify({
+      profile:PROFILE_NAME, requireSides:REQUIRE_SIDES,
+      front:captures[0], back:REQUIRE_SIDES===2?captures[1]:null
+    })});
+  }catch(e){}
+}
+
+function canApprove(){
+  const frontOK = captures[0]?.meta?.pass;
+  const backOK = REQUIRE_SIDES===2 ? captures[1]?.meta?.pass : true;
+  return !!(frontOK && backOK);
+}
+
+/** ===== Crop to guide ===== */
+function cropToGuide(){
+  const ratio = 1.586;
+  const srcW = els.raw.width, srcH = els.raw.height;
+  let cropW = srcW * 0.86, cropH = cropW / ratio;
+  if (cropH > srcH * 0.86) { cropH = srcH * 0.86; cropW = cropH * ratio; }
+  const cx = (srcW - cropW)/2, cy = (srcH - cropH)/2;
+  const canvas = els.crop, ctx = canvas.getContext('2d');
+  canvas.width = Math.round(cropW); canvas.height = Math.round(cropH);
+  ctx.drawImage(els.raw, cx, cy, cropW, cropH, 0, 0, cropW, cropH);
+  return { canvas, x:cx, y:cy, w:cropW, h:cropH };
+}
+
+/** ===== Quality checks ===== */
+function evaluate(canvas){
+  const { width:w, height:h } = canvas;
+  const ctx = canvas.getContext('2d', { willReadFrequently:true });
+  const img = ctx.getImageData(0,0,w,h);
+  const gray = toGrayscale(img.data);
+
+  // Resolution
+  const resOK = (w >= CFG.minWidth && h >= CFG.minHeight);
+
+  // Sharpness: variance of Laplacian
+  const sharp = varianceOfLaplacian(gray, w, h);
+  const sharpOK = sharp >= CFG.minSharpness;
+
+  // Brightness
+  const stats = luminanceStats(gray);
+  const brightOK = (stats.mean >= CFG.minBrightness && stats.mean <= CFG.maxBrightness);
+
+  // Glare: % of near-white pixels
+  const glarePct = percentNearWhite(img.data);
+  const glareOK = glarePct <= CFG.maxGlarePct;
+
+  // Edge-energy sanity (prevents blank frames)
+  const edgeEnergy = meanAbsSobel(gray, w, h);
+  const edgeOK = edgeEnergy >= 10;
+
+  const pass = resOK && sharpOK && brightOK && glareOK && edgeOK;
+
+  return {
+    pass,
+    width:w, height:h,
+    sharpness:+sharp.toFixed(1),
+    brightness:+stats.mean.toFixed(1),
+    glarePct:+glarePct.toFixed(2),
+    edgeEnergy:+edgeEnergy.toFixed(1),
+    reasons:{ res:resOK, sharp:sharpOK, bright:brightOK, glare:glareOK, edge:edgeOK },
+    side:(side===0?'front':'back'), profile:PROFILE_NAME
+  };
+}
+
+function toGrayscale(rgba){
+  const N = rgba.length/4, g = new Uint8ClampedArray(N);
+  for(let i=0,j=0;i<N;i++,j+=4){
+    g[i] = (0.299*rgba[j] + 0.587*rgba[j+1] + 0.114*rgba[j+2])|0;
+  }
+  return g;
+}
+function varianceOfLaplacian(gray, w, h){
+  let sum=0, sum2=0, n=0; const idx=(x,y)=>y*w+x;
+  for(let y=1;y<h-1;y++){
+    for(let x=1;x<w-1;x++){
+      const L = (gray[idx(x-1,y)] + gray[idx(x+1,y)] + gray[idx(x,y-1)] + gray[idx(x,y+1)] - 4*gray[idx(x,y)]);
+      sum += L; sum2 += L*L; n++;
+    }
+  }
+  const mean = sum/n;
+  return (sum2/n) - (mean*mean);
+}
+function luminanceStats(gray){
+  let sum=0, n=gray.length; for(let i=0;i<n;i++) sum+=gray[i];
+  return { mean: sum/n };
+}
+function percentNearWhite(rgba){
+  const N = rgba.length/4; let whiteish=0;
+  for(let i=0,j=0;i<N;i++,j+=4){
+    const r=rgba[j], g=rgba[j+1], b=rgba[j+2];
+    if(r>=245 && g>=245 && b>=245) whiteish++;
+  }
+  return (whiteish/N)*100;
+}
+function meanAbsSobel(gray, w, h){
+  let sum=0, n=0; const idx=(x,y)=>y*w+x;
+  for(let y=1;y<h-1;y++){
+    for(let x=1;x<w-1;x++){
+      const gx = -gray[idx(x-1,y-1)] -2*gray[idx(x-1,y)] -gray[idx(x-1,y+1)]
+                 +gray[idx(x+1,y-1)] +2*gray[idx(x+1,y)] +gray[idx(x+1,y+1)];
+      const gy = -gray[idx(x-1,y-1)] -2*gray[idx(x,y-1)] -gray[idx(x+1,y-1)]
+                 +gray[idx(x-1,y+1)] +2*gray[idx(x,y+1)] +gray[idx(x+1,y+1)];
+      sum += Math.sqrt(gx*gx + gy*gy); n++;
+    }
+  }
+  return sum/n;
+}
+
+/** ===== Export ===== */
+function exportJPEG(canvas, maxW, quality){
+  const scale = canvas.width > maxW ? (maxW / canvas.width) : 1;
+  if(scale < 1){
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.round(canvas.width*scale);
+    tmp.height = Math.round(canvas.height*scale);
+    tmp.getContext('2d').drawImage(canvas,0,0,tmp.width,tmp.height);
+    return tmp.toDataURL('image/jpeg', quality);
+  }
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+/** ===== UI helpers ===== */
+function updateChecks(meta){
+  if(!meta){
+    setCheck(els.checks.res,null); setCheck(els.checks.sharp,null);
+    setCheck(els.checks.bright,null); setCheck(els.checks.glare,null);
+    return;
+  }
+  setCheck(els.checks.res, meta.reasons.res, `${meta.width}×${meta.height}`);
+  setCheck(els.checks.sharp, meta.reasons.sharp, `VL=${meta.sharpness}`);
+  setCheck(els.checks.bright, meta.reasons.bright, `μ=${meta.brightness}`);
+  setCheck(els.checks.glare, meta.reasons.glare, `${meta.glarePct}%`);
+}
+function setCheck(el, ok, suffix){
+  if(ok===null){ el.textContent='–'; el.className=''; el.title=''; return; }
+  el.textContent = ok ? '✅' : '❌';
+  el.className = ok ? 'ok' : 'bad';
+  el.title = suffix || '';
+}
+function setStatus(msg, tone='muted'){
+  els.status.textContent = msg;
+  els.status.className = 'status ' + (tone==='ok'?'ok': tone==='bad'?'bad': tone==='warn'?'warn':'');
+}
+
+/** ===== File upload fallback ===== */
+function handleFile(e){
+  const file = e.target.files && e.target.files[0];
+  if(!file) return;
+  const img = new Image();
+  img.onload = ()=>{
+    const raw = els.raw.getContext('2d');
+    els.raw.width = img.width; els.raw.height = img.height;
+    raw.drawImage(img,0,0);
+    capture();
+  };
+  img.src = URL.createObjectURL(file);
+}
+
+/** ===== Boot ===== */
+(function boot(){
+  // show logo
+  setLogo(DEFAULTS.logoUrl);
+  // Apply URL params / widget settings later in JF ready
+})();
+</script>
+</body>
+</html>
